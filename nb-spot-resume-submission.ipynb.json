@@ -1,0 +1,754 @@
+{
+ "cells": [
+  {
+   "cell_type": "markdown",
+   "id": "c250d5cb",
+   "metadata": {},
+   "source": [
+    "# 3.2 · Stop after five pictures\n",
+    "\n",
+    "Send the same 25 children from 3.1 to one Spot Job. Once five pictures are in the bucket, cancel it. Can a second Job finish the list without drawing Emma twice?\n",
+    "\n",
+    "Use the local Jupyter setup and bucket from [3.1](nb-batch-jobs.ipynb). Open **Serverless AI → Jobs** beside the notebook. Each Job uses one Spot H100 with a one-hour timeout.\n",
+    "\n",
+    "A new live run submits two paid Jobs. Set `LIVE = False` and keep the same run name to replay your last completed run on this computer."
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "id": "60d98494-b487-4156-b073-39ec05c0b42b",
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "import os\n",
+    "from pathlib import Path\n",
+    "from dotenv import dotenv_values\n",
+    "\n",
+    "os.environ[\"PATH\"] = (\n",
+    "    f\"{Path.home()}/.nebius/bin:\"\n",
+    "    f\"{Path.home()}/.local/bin:\"\n",
+    "    + os.environ[\"PATH\"]\n",
+    ")\n",
+    "\n",
+    "os.environ[\"BUCKET\"] = \"dtc-module2-media-2026\"\n",
+    "\n",
+    "root = Path.home() / \"production-ai-agents-for-media-generation\"\n",
+    "\n",
+    "env_file = root / \"02-multi-agent-media-workflows/code/.env\"\n",
+    "\n",
+    "print(\"Bucket:\", os.environ[\"BUCKET\"])\n",
+    "print(\"Token Factory configured:\",\n",
+    "      bool(dotenv_values(env_file).get(\"NEBIUS_API_KEY\")))"
+   ]
+  },
+  {
+   "cell_type": "markdown",
+   "id": "fc221b83",
+   "metadata": {},
+   "source": [
+    "## Check your account\n",
+    "\n",
+    "Run the setup and account cells above the first Job submission. Match the Jobs project and bucket to your Nebius console. [Set up your own account](../README.md#run-from-your-own-nebius-account)."
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "id": "6981864a",
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "import json\n",
+    "import os\n",
+    "from pathlib import Path\n",
+    "\n",
+    "from IPython.display import Image, display\n",
+    "\n",
+    "from batch_jobs import SpotBatch, read_rows, wait_for_jobs\n",
+    "from lesson_runs import live_id, previous_report, remember_run\n",
+    "from spot_resume import (\n",
+    "    cancel_and_wait,\n",
+    "    drawn_order_ids,\n",
+    "    fingerprints,\n",
+    "    first_snapshot,\n",
+    "    save_summary,\n",
+    "    submit_pausing_worker,\n",
+    "    wait_for_pictures,\n",
+    ")\n",
+    "\n",
+    "kids = read_rows(Path(\"../../01-consistent-media-generation-on-serverless-gpus/assets/kids.csv\"))[:25]\n",
+    "LIVE = False\n",
+    "run_name =  \"hw3-storybook\" #\"lesson32-run1\"\n",
+    "run_name = os.getenv(\"COURSE_RUN_ID\") or run_name\n",
+    "\n",
+    "if LIVE:\n",
+    "    bucket = os.getenv(\"BUCKET\") or input(\"Course bucket: \").strip()\n",
+    "    batch = SpotBatch(bucket, run_id=live_id(\"3.2\", run_name))\n",
+    "    batch.check_summary(\"3.2\")\n",
+    "    batch.show_account()\n",
+    "    folder = batch.folder\n",
+    "else:\n",
+    "    saved = previous_report(\"3.2\", run_name)\n",
+    "    folder = saved.parent\n",
+    "    report = json.loads(saved.read_text())"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "id": "7892e61e-424c-4507-9115-8b9e07145e88",
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "# temp code: \n",
+    "import inspect\n",
+    "\n",
+    "print(\"Total records:\", len(kids))\n",
+    "print(\"Example order:\", kids[0])\n",
+    "print(\"Submit parameters:\", inspect.signature(batch.submit))"
+   ]
+  },
+  {
+   "cell_type": "markdown",
+   "id": "04a98ba9-3c15-4617-8b19-ba0b34da5036",
+   "metadata": {},
+   "source": [
+    "### Recrod homework start time"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "id": "22200cda-f0b6-490e-a67f-7b31878e7549",
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "import time\n",
+    "\n",
+    "homework_started = time.time()\n",
+    "\n",
+    "BUDGET_USD = 5.0\n",
+    "DEADLINE_MIN = 90\n",
+    "MIN_ACCEPTANCE = 0.50\n",
+    "\n",
+    "print(\"Homework run started\")"
+   ]
+  },
+  {
+   "cell_type": "markdown",
+   "id": "3d85e3e7",
+   "metadata": {},
+   "source": [
+    "### Prices and assumptions\n",
+    "\n",
+    "These H100 quotes are in USD per GPU-hour for `eu-north1`. The Spot rates in 3.2 and 3.3 were read on different runs. Update the prices before a live comparison. [Spot prices](https://docs.nebius.com/signup-billing/spot-prices) · [On-demand prices](https://docs.nebius.com/compute/resources/pricing)"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "id": "4941158c",
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "spot_rate = 0.79\n",
+    "regular_rate = 4.50"
+   ]
+  },
+  {
+   "cell_type": "markdown",
+   "id": "5c23b261",
+   "metadata": {},
+   "source": [
+    "## 1. Give the worker all 25 names\n",
+    "\n",
+    "The [demo worker](pause_worker.py) uses the Module 1 drawing code. It saves each PNG to the bucket and pauses after the fifth so you can inspect the checkpoint. The GPU stays allocated until you cancel the Job."
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "id": "e8d63731",
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "pause_after = 5\n",
+    "if LIVE:\n",
+    "    first_job = submit_pausing_worker(batch, \"first\", kids, pause_after=pause_after)\n",
+    "else:\n",
+    "    first_job = report[\"jobs\"][\"first\"]\n",
+    "print(first_job)"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "id": "9bdeb4ee",
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "if LIVE:\n",
+    "    wait_for_pictures(batch, first_job, \"first\", pause_after)\n",
+    "    batch.image(\"first\", kids[0][\"id\"]).save(folder / \"emma.png\")\n",
+    "display(Image(filename=str(folder / \"emma.png\"), width=240))"
+   ]
+  },
+  {
+   "cell_type": "markdown",
+   "id": "8d2f6e51",
+   "metadata": {},
+   "source": [
+    "## 2. Cancel the Job\n",
+    "\n",
+    "Run this cell while the worker is paused. It sends `nebius ai job cancel` and waits for the Job to stop. A real Spot interruption can happen between any two pictures."
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "id": "94e00c20",
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "if LIVE:\n",
+    "    cancel_and_wait(first_job, \"first\")\n",
+    "    before = first_snapshot(batch)\n",
+    "else:\n",
+    "    before = json.loads((folder / \"before-resume.json\").read_text())\n",
+    "print(\"Saved before resume:\", [kid[\"name\"] for kid in kids if kid[\"id\"] in before])"
+   ]
+  },
+  {
+   "cell_type": "markdown",
+   "id": "f3356d28",
+   "metadata": {},
+   "source": [
+    "The saved PNG is the checkpoint. We open each file to check that it’s complete, then record its SHA-256 fingerprint and storage timestamp in `before-resume.json`. Emma’s picture is already durable even though her Job stopped."
+   ]
+  },
+  {
+   "cell_type": "markdown",
+   "id": "2a572dd6",
+   "metadata": {},
+   "source": [
+    "## 3. Resume with the missing names\n",
+    "\n",
+    "Keep the same run name. Write the second Job’s outputs under `resume/` so we can tell which worker drew each picture."
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "id": "3d6a47c5",
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "remaining = [kid for kid in kids if kid[\"id\"] not in before]\n",
+    "print(f\"{len(before)} saved, {len(remaining)} left\")\n",
+    "print([kid[\"name\"] for kid in remaining])"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "id": "e0493202",
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "if not 0 < len(remaining) < len(kids):\n",
+    "    raise RuntimeError(\"This demonstration needs a partly finished batch.\")\n",
+    "\n",
+    "if LIVE:\n",
+    "    resume_job = batch.submit(\"resume\", remaining)\n",
+    "    state = wait_for_jobs({\"resume\": resume_job})[\"resume\"]\n",
+    "else:\n",
+    "    resume_job = report[\"jobs\"][\"resume\"]\n",
+    "    state = report[\"job_states\"][\"resume\"]\n",
+    "print(resume_job, state)\n",
+    "if state != \"COMPLETED\":\n",
+    "    raise RuntimeError(f\"Check the resume Job {resume_job} before continuing.\")"
+   ]
+  },
+  {
+   "cell_type": "markdown",
+   "id": "958b01d9",
+   "metadata": {},
+   "source": [
+    "## 4. Did we redraw anyone?\n",
+    "\n",
+    "Read the child IDs the second worker actually drew from its timing file. Compare them with the pictures we saved before cancellation. Then read the bucket again to check that every original file still has the same fingerprint and timestamp."
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "id": "de4081d6",
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "if LIVE:\n",
+    "    drawn = drawn_order_ids(batch, \"resume\")\n",
+    "    originals = fingerprints(batch, \"first\")\n",
+    "    resumed = fingerprints(batch, \"resume\")\n",
+    "    (folder / \"after-resume.json\").write_text(json.dumps({\"first\": originals, \"resume\": resumed}))\n",
+    "else:\n",
+    "    drawn = set(report[\"drawn_on_resume\"])\n",
+    "    after = json.loads((folder / \"after-resume.json\").read_text())\n",
+    "    originals, resumed = after[\"first\"], after[\"resume\"]\n",
+    "\n",
+    "redrawn = sorted(drawn.intersection(before))\n",
+    "expected = {kid[\"id\"] for kid in remaining}\n",
+    "\n",
+    "assert drawn == expected, \"The resume Job drew a different set of orders than assigned.\"\n",
+    "assert expected == set(resumed), \"The saved resume pictures differ from the assigned orders.\"\n",
+    "assert originals == before, \"The original pictures changed after the resume Job.\"\n",
+    "assert not redrawn, f\"The resume Job redrew completed orders: {redrawn}\"\n",
+    "\n",
+    "print(\"Emma before:\", before[\"k01\"][\"sha256\"][:16])\n",
+    "print(\"Emma after: \", originals[\"k01\"][\"sha256\"][:16])\n",
+    "print(f\"{len(before)} originals unchanged + {len(drawn)} new = {len(kids)} pictures\")\n",
+    "print(\"Previously finished pictures drawn again:\", len(redrawn))"
+   ]
+  },
+  {
+   "cell_type": "markdown",
+   "id": "8529568c",
+   "metadata": {},
+   "source": [
+    "### Save the run summary\n",
+    "\n",
+    "Compare both Jobs’ combined elapsed GPU time at the two rates above. This estimate includes the pause and excludes storage."
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "id": "21a55e72",
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "if LIVE:\n",
+    "    jobs = {\"first\": first_job, \"resume\": resume_job}\n",
+    "    report = save_summary(batch, jobs, before, drawn, spot_rate=spot_rate, regular_rate=regular_rate)\n",
+    "    remember_run(\"3.2\", run_name, folder)\n",
+    "    print(f\"s3://{bucket}/{batch.prefix}/summary.json\")\n",
+    "print(\"Estimated GPU savings (USD):\", report[\"cost\"][\"saved_usd_estimate\"])"
+   ]
+  },
+  {
+   "cell_type": "markdown",
+   "id": "04499275",
+   "metadata": {},
+   "source": [
+    "Set `LIVE = False` and keep the same run name to replay your last completed run on this computer. If the kernel restarts before recovery finishes, rerun live setup with the same name to resume. After completion, live setup starts a new run. [Next lesson: compare batch costs](../03-optimizing-cost.md)."
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "id": "e31f438c-6728-4b89-b58a-73facc6c98a3",
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "\n",
+    "import json\n",
+    "from batch_costs import review_picture\n",
+    "from module2 import live_judge\n",
+    "\n",
+    "print(\"GPU COST REPORT\")\n",
+    "print(json.dumps(report[\"cost\"], indent=2))\n",
+    "\n",
+    "judge = live_judge()\n",
+    "reviews = []\n",
+    "\n",
+    "for order in kids:\n",
+    "    group = \"first\" if order[\"id\"] in before else \"resume\"\n",
+    "\n",
+    "    job_id = first_job if group == \"first\" else resume_job\n",
+    "\n",
+    "    review = await review_picture(\n",
+    "        batch, group, job_id, order, judge\n",
+    "    )\n",
+    "\n",
+    "    reviews.append(review)\n",
+    "    print(order[\"id\"], review[\"verdict\"])\n",
+    "\n",
+    "accepted = sum(r[\"verdict\"] == \"PASS\" for r in reviews)\n",
+    "reviewed = sum(\n",
+    "    r[\"verdict\"] not in (\"MISSING\", \"INVALID\")\n",
+    "    for r in reviews\n",
+    ")\n",
+    "\n",
+    "print(\"\\nACCEPTED:\", accepted)\n",
+    "print(\"REVIEWED:\", reviewed)\n",
+    "print(\"PASS RATE:\", accepted / reviewed if reviewed else 0)"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "id": "efd01b42-7c2d-46d9-845a-b7efd2eb542c",
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "import inspect\n",
+    "import module2\n",
+    "\n",
+    "print(inspect.getsource(module2.live_judge))\n",
+    "print(inspect.getsource(module2.review_once))"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "id": "9fb63421-c74e-40b1-832c-f642d3442225",
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "import json\n",
+    "import module2\n",
+    "from types import SimpleNamespace\n",
+    "from pydantic import ValidationError\n",
+    "from pydantic_ai import Agent\n",
+    "\n",
+    "schema = module2.Review.model_json_schema()\n",
+    "\n",
+    "raw_judge = Agent(\n",
+    "    module2.judge_model(),\n",
+    "    output_type=str,\n",
+    "    model_settings={\n",
+    "        \"temperature\": 0,\n",
+    "        \"extra_body\": {\n",
+    "            \"response_format\": {\n",
+    "                \"type\": \"json_schema\",\n",
+    "                \"json_schema\": {\n",
+    "                    \"name\": \"review\",\n",
+    "                    \"schema\": schema\n",
+    "                }\n",
+    "            }\n",
+    "        }\n",
+    "    }\n",
+    ")\n",
+    "\n",
+    "class FixedJudge:\n",
+    "    async def run(self, prompt, **kwargs):\n",
+    "        brief, image = prompt\n",
+    "\n",
+    "        combined_prompt = (\n",
+    "            module2.INSTRUCTIONS\n",
+    "            + \"\\n\\n\" + brief\n",
+    "            + \"\\n\\nReturn JSON matching this schema:\\n\"\n",
+    "            + json.dumps(schema)\n",
+    "        )\n",
+    "\n",
+    "        result = await raw_judge.run(\n",
+    "            [combined_prompt, image], **kwargs\n",
+    "        )\n",
+    "\n",
+    "        try:\n",
+    "            validated = module2.Review.model_validate_json(\n",
+    "                result.output\n",
+    "            )\n",
+    "        except ValidationError as exc:\n",
+    "            raise module2.UnexpectedModelBehavior(\n",
+    "                str(exc)\n",
+    "            ) from exc\n",
+    "\n",
+    "        return SimpleNamespace(output=validated)\n",
+    "\n",
+    "judge = FixedJudge()"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "id": "88b53132-c33a-41fe-ad48-5508cb34584e",
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "order = kids[0]\n",
+    "\n",
+    "group = \"first\" if order[\"id\"] in before else \"resume\"\n",
+    "job_id = first_job if group == \"first\" else resume_job\n",
+    "\n",
+    "test_review = await review_picture(\n",
+    "    batch, group, job_id, order, judge\n",
+    ")\n",
+    "\n",
+    "print(json.dumps(test_review, indent=2))"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "id": "9d69894d-2fa3-4306-b242-9cfffeda7670",
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "from collections import Counter\n",
+    "\n",
+    "reviews = [test_review]\n",
+    "\n",
+    "for order in kids[1:]:\n",
+    "    group = \"first\" if order[\"id\"] in before else \"resume\"\n",
+    "    job_id = first_job if group == \"first\" else resume_job\n",
+    "\n",
+    "    review = await review_picture(\n",
+    "        batch, group, job_id, order, judge\n",
+    "    )\n",
+    "\n",
+    "    reviews.append(review)\n",
+    "    print(order[\"id\"], review[\"verdict\"])\n",
+    "\n",
+    "print(\"\\nVERDICT SUMMARY\")\n",
+    "print(Counter(r[\"verdict\"] for r in reviews))\n",
+    "\n",
+    "print(\"Input tokens:\", sum(r[\"tokens_in\"] for r in reviews))\n",
+    "print(\"Output tokens:\", sum(r[\"tokens_out\"] for r in reviews))"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "id": "3ba26cf0-ba8b-498f-8d39-72c4cdfd759f",
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "for r in reviews[:5]:\n",
+    "    print(r[\"id\"], r[\"verdict\"])\n",
+    "    print(\"Reasons:\", r[\"reasons\"])\n",
+    "    print(\"-\" * 50)"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "id": "de15eee7-3acb-41f4-b879-6ffa942280cf",
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "import subprocess\n",
+    "from IPython.display import display, Image\n",
+    "\n",
+    "for r in [reviews[0], reviews[9], reviews[19]]:\n",
+    "    print(r[\"id\"], r[\"verdict\"])\n",
+    "    print(\"Reasons:\", r[\"reasons\"])\n",
+    "\n",
+    "    data = subprocess.check_output([\n",
+    "        \"aws\", \"s3\", \"cp\",\n",
+    "        f\"s3://dtc-module2-media-2026/{r['key']}\",\n",
+    "        \"-\",\n",
+    "        \"--endpoint-url\",\n",
+    "        \"https://storage.eu-north1.nebius.cloud\",\n",
+    "        \"--only-show-errors\"\n",
+    "    ])\n",
+    "\n",
+    "    display(Image(data=data, width=400))"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "id": "f196ead4-6c02-4fc9-9bda-dcf9845c35f6",
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "from batch_costs import run_jobs\n",
+    "\n",
+    "pilot = []\n",
+    "\n",
+    "for i in [0, 1, 3, 9, 19]:\n",
+    "    order = dict(kids[i])\n",
+    "\n",
+    "    order[\"prompt\"] = (\n",
+    "        f\"A charming 3D clay toy render of \"\n",
+    "        f\"{order['wishlist']} as the main object, \"\n",
+    "        \"placed directly on snow. \"\n",
+    "        \"Small decorated Christmas tree and wrapped gifts \"\n",
+    "        \"in the background. Soft magical lighting, \"\n",
+    "        \"rounded shapes, vibrant festive colors. \"\n",
+    "        \"Clean unmarked background and blank corners. \"\n",
+    "        \"No people, faces, signatures, watermarks, \"\n",
+    "        \"text, lettering or logos.\"\n",
+    "    )\n",
+    "\n",
+    "    pilot.append(order)\n",
+    "\n",
+    "pilot_jobs = run_jobs(\n",
+    "    batch, [pilot],\n",
+    "    label=\"clean-v2\",\n",
+    "    parallel=1\n",
+    ")\n",
+    "\n",
+    "print(pilot_jobs)"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "id": "d1d51cbd-5789-4cdc-ab50-32cc49e16209",
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "pilot_reviews = []\n",
+    "\n",
+    "for order in pilot:\n",
+    "    r = await review_picture(\n",
+    "        batch,\n",
+    "        \"clean-v2-01\",\n",
+    "        pilot_jobs[\"clean-v2-01\"][\"id\"],\n",
+    "        order,\n",
+    "        judge\n",
+    "    )\n",
+    "\n",
+    "    pilot_reviews.append(r)\n",
+    "    print(order[\"id\"], r[\"verdict\"], r.get(\"reasons\"))\n",
+    "\n",
+    "print(Counter(r[\"verdict\"] for r in pilot_reviews))"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "id": "f0063971-972a-4111-ad01-1b0aaa3a41cc",
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "from datetime import datetime, timezone\n",
+    "from spot_resume import job_info\n",
+    "\n",
+    "run_end = datetime.now(timezone.utc)\n",
+    "\n",
+    "start = datetime.fromisoformat(\n",
+    "    job_info(first_job)[\"metadata\"][\"created_at\"]\n",
+    "    .replace(\"Z\", \"+00:00\")\n",
+    ")\n",
+    "\n",
+    "print(\"Total wall minutes:\",\n",
+    "      (run_end - start).total_seconds() / 60)\n",
+    "\n",
+    "print(\"Pilot job timing:\", pilot_jobs)\n",
+    "\n",
+    "all_reviews = reviews + pilot_reviews\n",
+    "\n",
+    "print(\"Total input tokens:\",\n",
+    "      sum(r[\"tokens_in\"] for r in all_reviews))\n",
+    "\n",
+    "print(\"Total output tokens:\",\n",
+    "      sum(r[\"tokens_out\"] for r in all_reviews))\n",
+    "\n",
+    "print(\"Completed before interruption:\", list(before))\n",
+    "print(\"Generated on resume:\", list(drawn))\n",
+    "\n",
+    "print(\"Price helpers:\",\n",
+    "      [n for n in dir(module2) if \"price\" in n.lower()])"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "id": "3e31a92e-dca8-47e7-b346-a81818796214",
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "import json\n",
+    "from pathlib import Path\n",
+    "\n",
+    "pilot_timing = pilot_jobs[\"clean-v2-01\"]\n",
+    "\n",
+    "pilot_hours = (\n",
+    "    datetime.fromisoformat(pilot_timing[\"finished\"])\n",
+    "    - datetime.fromisoformat(pilot_timing[\"created\"])\n",
+    ").total_seconds() / 3600\n",
+    "\n",
+    "gpu_hours = report[\"cost\"][\"gpu_hours_estimate\"] + pilot_hours\n",
+    "gpu_cost = gpu_hours * 0.79\n",
+    "\n",
+    "tokens_in = sum(r[\"tokens_in\"] for r in all_reviews)\n",
+    "tokens_out = sum(r[\"tokens_out\"] for r in all_reviews)\n",
+    "\n",
+    "judge_cost = (\n",
+    "    tokens_in * 0.10 + tokens_out * 0.30\n",
+    ") / 1_000_000\n",
+    "\n",
+    "summary = {\n",
+    "    \"records\": 200,\n",
+    "    \"completed_records\": len({\n",
+    "        r[\"id\"] for r in all_reviews\n",
+    "        if r.get(\"image_sha256\")\n",
+    "    }),\n",
+    "    \"outcome\": (\n",
+    "        \"Stopped at quality gate. Initial acceptance \"\n",
+    "        \"rate was 0%. Revised five-image pilot achieved \"\n",
+    "        \"40%, below the predefined 50% threshold.\"\n",
+    "    ),\n",
+    "    \"job_ids\": [\n",
+    "        first_job,\n",
+    "        resume_job,\n",
+    "        pilot_timing[\"id\"]\n",
+    "    ],\n",
+    "    \"peak_parallel_jobs\": 1,\n",
+    "    \"actual_wall_min\": round(\n",
+    "        (run_end - start).total_seconds() / 60, 2\n",
+    "    ),\n",
+    "    \"total_cost_usd\": round(gpu_cost + judge_cost, 4),\n",
+    "    \"accepted_illustrations\": len({\n",
+    "        r[\"id\"] for r in all_reviews\n",
+    "        if r[\"verdict\"] == \"PASS\"\n",
+    "    }),\n",
+    "    \"reviewed_illustrations\": len(all_reviews),\n",
+    "    \"reviewed_distinct_orders\": 25,\n",
+    "    \"completed_before_interruption\": sorted(before),\n",
+    "    \"generated_on_resume\": sorted(drawn),\n",
+    "    \"regenerated_count\": len(set(before) & set(drawn)),\n",
+    "    \"gpu_hours_estimate\": round(gpu_hours, 4),\n",
+    "    \"gpu_cost_usd\": round(gpu_cost, 6),\n",
+    "    \"judge_cost_usd\": round(judge_cost, 6),\n",
+    "    \"cost_basis\": (\n",
+    "        \"Fixed example GPU rate $0.79/hour \"\n",
+    "        \"plus Gemma token list prices; not final billing.\"\n",
+    "    )\n",
+    "}\n",
+    "\n",
+    "folder = Path(\"homework3_submission\")\n",
+    "folder.mkdir(exist_ok=True)\n",
+    "\n",
+    "(folder / \"summary.json\").write_text(\n",
+    "    json.dumps(summary, indent=2)\n",
+    ")\n",
+    "\n",
+    "print(json.dumps(summary, indent=2))"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "id": "b26f4e2a-9683-4fd8-bc81-26eb908c9763",
+   "metadata": {},
+   "outputs": [],
+   "source": []
+  }
+ ],
+ "metadata": {
+  "kernelspec": {
+   "display_name": "course (Module 3)",
+   "language": "python",
+   "name": "course-module3"
+  },
+  "language_info": {
+   "codemirror_mode": {
+    "name": "ipython",
+    "version": 3
+   },
+   "file_extension": ".py",
+   "mimetype": "text/x-python",
+   "name": "python",
+   "nbconvert_exporter": "python",
+   "pygments_lexer": "ipython3",
+   "version": "3.13.18"
+  }
+ },
+ "nbformat": 4,
+ "nbformat_minor": 5
+}

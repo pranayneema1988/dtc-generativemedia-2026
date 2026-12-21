@@ -1,0 +1,50 @@
+{
+  "records": 200,
+  "completed_records": 25,
+  "outcome": "Stopped at quality gate. Initial acceptance rate was 0%. Revised five-image pilot achieved 40%, below the predefined 50% threshold.",
+  "job_ids": [
+    "aijob-e00esnta7z1hjxytca",
+    "aijob-e00k6xytn4fcmyg0r7",
+    "aijob-e00zst6bqcqt2vntkj"
+  ],
+  "peak_parallel_jobs": 1,
+  "actual_wall_min": 39.3,
+  "total_cost_usd": 0.2975,
+  "accepted_illustrations": 2,
+  "reviewed_illustrations": 30,
+  "reviewed_distinct_orders": 25,
+  "completed_before_interruption": [
+    "k01",
+    "k02",
+    "k03",
+    "k04",
+    "k05"
+  ],
+  "generated_on_resume": [
+    "k06",
+    "k07",
+    "k08",
+    "k09",
+    "k10",
+    "k11",
+    "k12",
+    "k13",
+    "k14",
+    "k15",
+    "k16",
+    "k17",
+    "k18",
+    "k19",
+    "k20",
+    "k21",
+    "k22",
+    "k23",
+    "k24",
+    "k25"
+  ],
+  "regenerated_count": 0,
+  "gpu_hours_estimate": 0.3734,
+  "gpu_cost_usd": 0.294985,
+  "judge_cost_usd": 0.002501,
+  "cost_basis": "Fixed example GPU rate $0.79/hour plus Gemma token list prices; not final billing."
+}
